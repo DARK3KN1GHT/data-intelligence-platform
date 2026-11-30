@@ -1,4 +1,3 @@
-
 from pathlib import Path
 
 import pandas as pd
@@ -58,9 +57,7 @@ def show_metrics(df: pd.DataFrame) -> None:
     col3.metric("Falhas", failed)
     col4.metric(
         "Tempo médio",
-        f"{avg_duration:.3f} s"
-        if pd.notna(avg_duration)
-        else "—",
+        f"{avg_duration:.3f} s" if pd.notna(avg_duration) else "—",
     )
 
 
@@ -89,11 +86,7 @@ def show_charts(df: pd.DataFrame) -> None:
 
         daily = (
             df.dropna(subset=["started_at"])
-            .assign(
-                data=lambda data: data[
-                    "started_at"
-                ].dt.date
-            )
+            .assign(data=lambda data: data["started_at"].dt.date)
             .groupby("data")
             .size()
             .rename("Execuções")
@@ -120,9 +113,7 @@ def show_history(df: pd.DataFrame) -> None:
     filtered = df.copy()
 
     if selected_status != "Todos":
-        filtered = filtered[
-            filtered["status"] == selected_status
-        ]
+        filtered = filtered[filtered["status"] == selected_status]
 
     columns = [
         "started_at",
@@ -216,10 +207,7 @@ def main() -> None:
         st.stop()
 
     if df.empty:
-        st.info(
-            "Nenhuma execução registrada. "
-            "Execute o pipeline pelo terminal."
-        )
+        st.info("Nenhuma execução registrada. Execute o pipeline pelo terminal.")
         st.stop()
 
     show_metrics(df)
@@ -236,4 +224,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-
