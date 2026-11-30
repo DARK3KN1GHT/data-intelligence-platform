@@ -7,7 +7,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-function Confirmar-Sucesso {
+function Verificar {
     param([string]$Etapa)
 
     if ($LASTEXITCODE -ne 0) {
@@ -15,100 +15,97 @@ function Confirmar-Sucesso {
     }
 }
 
-function Mostrar-Etapa {
+function Etapa {
     param([string]$Titulo)
 
     Write-Host "`n===== $Titulo =====" -ForegroundColor Cyan
 }
 
-# 1. Verificar ferramentas
-
-Mostrar-Etapa "VERIFICANDO FERRAMENTAS"
+Etapa "VERIFICANDO REPOSITORIO"
 
 foreach ($programa in @("git", "python")) {
-    if (-not (Get-Command $programa -ErrorAction SilentlyContinue)) {
+    if (-not (
+        Get-Command $programa -ErrorAction SilentlyContinue
+    )) {
         throw "Ferramenta nao encontrada: $programa"
     }
 }
 
-git rev-parse --is-inside-work-tree | Out-Null
-Confirmar-Sucesso "Verificacao do repositorio"
-
 $raiz = (git rev-parse --show-toplevel).Trim()
-Confirmar-Sucesso "Localizacao do projeto"
+Verificar "Localizacao do repositorio"
 
 Set-Location $raiz
 
-$remote = (git remote get-url origin).Trim()
-Confirmar-Sucesso "Repositorio remoto"
+$remoto = (git remote get-url origin).Trim()
+Verificar "Repositorio remoto"
 
-if ($remote -notmatch "^https://github\.com/") {
-    throw "Este script requer um remoto HTTPS do GitHub."
+if ($remoto -notmatch "^https://github\.com/") {
+    throw "O remoto deve utilizar HTTPS do GitHub."
 }
 
-$urlRepositorio = $remote -replace "\.git$", ""
+$urlRepositorio = $remoto -replace "\.git$", ""
 
-Write-Host "Projeto: $raiz" -ForegroundColor Green
-Write-Host "Remoto: $urlRepositorio"
+Etapa "ATUALIZANDO REFERENCIAS"
 
-# 2. Preparar branch
-
-Mostrar-Etapa "PREPARANDO BRANCH"
+git fetch origin
+Verificar "Git fetch"
 
 $branch = (git branch --show-current).Trim()
-Confirmar-Sucesso "Identificacao da branch"
+Verificar "Branch atual"
 
 if (-not $branch) {
     throw "Nenhuma branch ativa."
 }
 
 if ($branch -eq "main") {
-    git fetch origin
-    Confirmar-Sucesso "Git fetch"
+    $alteracoes = @(git status --porcelain)
+
+    if ($alteracoes.Count -gt 0) {
+        throw (
+            "Existem alteracoes na main. " +
+            "Crie uma branch antes de publicar."
+        )
+    }
 
     git pull --ff-only origin main
-    Confirmar-Sucesso "Atualizacao da main"
+    Verificar "Atualizacao da main"
 
     $identificador = Get-Date -Format "yyyyMMdd-HHmmss"
     $branch = "feat/auto-$identificador"
 
     git switch -c $branch
-    Confirmar-Sucesso "Criacao da branch"
+    Verificar "Criacao da branch"
+}
+else {
+    git merge-base --is-ancestor origin/main HEAD
+    Verificar "Verificacao da base da branch"
 }
 
 Write-Host "Branch: $branch" -ForegroundColor Green
 
-# 3. Verificar qualidade
-
-Mostrar-Etapa "ANALISE ESTATICA"
+Etapa "VERIFICANDO QUALIDADE"
 
 python -m ruff check .
-Confirmar-Sucesso "Ruff check"
+Verificar "Ruff check"
 
 python -m ruff format --check .
-Confirmar-Sucesso "Ruff format"
-
-Mostrar-Etapa "TESTES AUTOMATIZADOS"
+Verificar "Ruff format"
 
 python -m pytest -q
-Confirmar-Sucesso "Pytest"
+Verificar "Pytest"
 
-# 4. Preparar arquivos
-
-Mostrar-Etapa "PREPARANDO COMMIT"
+Etapa "PREPARANDO ALTERACOES"
 
 git add -A
-Confirmar-Sucesso "Git add"
+Verificar "Git add"
 
 $arquivos = @(git diff --cached --name-only)
-Confirmar-Sucesso "Listagem de arquivos"
+Verificar "Listagem de arquivos"
 
 if ($arquivos.Count -eq 0) {
     Write-Host "Nenhuma alteracao para publicar." -ForegroundColor Yellow
     exit 0
 }
-
-# Verificacao preventiva de arquivos sensiveis
 
 foreach ($arquivo in $arquivos) {
     $nome = $arquivo -replace "\\", "/"
@@ -117,97 +114,49 @@ foreach ($arquivo in $arquivos) {
         $nome -match '(^|/)\.env($|\.)' -and
         $nome -notmatch '(^|/)\.env\.example$'
     ) {
-        throw "Publicacao bloqueada: $nome"
+        throw "Arquivo sensivel detectado: $nome"
     }
 
     if ($nome -match '\.(sqlite3?|db|pem|key)$') {
-        throw "Publicacao bloqueada: $nome"
+        throw "Arquivo sensivel detectado: $nome"
     }
 
-    if ($nome -match '^data/(raw|processed|reports)/' -and
-        $nome -notmatch '/\.gitkeep$') {
-        throw "Confira os dados antes de publicar: $nome"
+    if (
+        $nome -match '^data/(raw|processed|reports)/' -and
+        $nome -notmatch '/\.gitkeep$'
+    ) {
+        throw "Dados locais nao devem ser publicados: $nome"
     }
 }
 
 git diff --cached --check
-Confirmar-Sucesso "Verificacao do Git"
+Verificar "Verificacao de alteracoes"
 
-Write-Host "Arquivos preparados:" -ForegroundColor Green
-$arquivos | ForEach-Object { Write-Host "  $_" }
-
-# 5. Criar commit
-
-Mostrar-Etapa "CRIANDO COMMIT"
+Etapa "CRIANDO COMMIT"
 
 git commit -m $Mensagem
-Confirmar-Sucesso "Git commit"
+Verificar "Git commit"
 
-# 6. Publicar branch
-
-Mostrar-Etapa "ENVIANDO AO GITHUB"
+Etapa "ENVIANDO AO GITHUB"
 
 git push -u origin $branch
-Confirmar-Sucesso "Git push"
+Verificar "Git push"
 
-# 7. Criar Pull Request
+Etapa "ABRINDO PULL REQUEST"
 
-Mostrar-Etapa "PULL REQUEST"
+$urlPR = "$urlRepositorio/compare/main...$branch" + "?expand=1"
 
-$gh = Get-Command gh -ErrorAction SilentlyContinue
-
-if (-not $gh) {
-    $instalado = "C:\Program Files\GitHub CLI\gh.exe"
-
-    if (Test-Path $instalado) {
-        $gh = Get-Item $instalado
-    }
-}
-
-$autenticado = $false
-
-if ($gh) {
-    & $gh.Source auth status *> $null
-
-    if ($LASTEXITCODE -eq 0) {
-        $autenticado = $true
-    }
-}
-
-if ($autenticado) {
-    Write-Host "GitHub CLI autenticado." -ForegroundColor Green
-
-    $prUrl = & $gh.Source pr view $branch --json url --jq ".url" 2>$null
-
-    if ($LASTEXITCODE -ne 0 -or -not $prUrl) {
-        & $gh.Source pr create `
-            --base main `
-            --head $branch `
-            --title $Mensagem `
-            --body "Automated publication. Local Ruff and pytest checks passed."
-
-        Confirmar-Sucesso "Criacao do Pull Request"
-
-        $prUrl = & $gh.Source pr view $branch --json url --jq ".url"
-        Confirmar-Sucesso "Consulta do Pull Request"
-    }
-
-    Write-Host "Pull Request: $prUrl" -ForegroundColor Green
-}
-else {
-    Write-Host "GitHub CLI sem autenticacao." -ForegroundColor Yellow
-    Write-Host "Abrindo criacao do PR no navegador."
-
-    $urlPR = "$urlRepositorio/compare/main...$branch" + "?expand=1"
-
+try {
     Start-Process $urlPR
 
-    Write-Host "URL: $urlPR"
+    Write-Host "Navegador aberto." -ForegroundColor Green
+}
+catch {
+    Write-Host "Abra manualmente o link abaixo."
 }
 
-Mostrar-Etapa "PUBLICACAO LOCAL CONCLUIDA"
-
+Write-Host "`nPUBLICACAO CONCLUIDA!" -ForegroundColor Green
 Write-Host "Branch: $branch"
-Write-Host "Commit e push concluidos." -ForegroundColor Green
-Write-Host "Verifique o Pull Request e os checks no GitHub."
-Write-Host "O merge ainda depende de aprovacao ou acao posterior."
+Write-Host "Commit e push realizados."
+Write-Host "Pull Request: $urlPR"
+Write-Host "Confira o CI antes de realizar o merge."
