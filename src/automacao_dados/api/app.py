@@ -3,7 +3,6 @@
 import json
 import logging
 import sqlite3
-from pathlib import Path
 from time import perf_counter
 from typing import Annotated, Literal
 from uuid import uuid4
@@ -19,9 +18,9 @@ from automacao_dados.api.schemas import (
     SummaryResponse,
 )
 from automacao_dados.api.security import require_api_key
-from automacao_dados.config import settings
 from automacao_dados.exceptions import AutomationError
 from automacao_dados.history import ExecutionRepository
+from automacao_dados.report_paths import resolve_report_path
 from automacao_dados.upload_service import (
     MAX_UPLOAD_BYTES,
     UploadValidationError,
@@ -33,7 +32,7 @@ logger = logging.getLogger(__name__)
 app = FastAPI(
     title="Data Intelligence API",
     description="Processamento, auditoria, relatórios e monitoramento.",
-    version="0.8.0",
+    version="0.9.0",
     docs_url="/docs",
     redoc_url="/redoc",
 )
@@ -292,19 +291,12 @@ def download_report(
             detail="Relatório não disponível.",
         )
 
-    report_dir = settings.reports_dir.resolve()
-    path = Path(row["report_file"]).resolve()
-
-    if (
-        path.suffix.lower() != ".xlsx"
-        or not path.is_relative_to(report_dir)
-        or not path.is_file()
-    ):
+    path = resolve_report_path(row["report_file"])
+    if path is None:
         raise HTTPException(
             status_code=404,
             detail="Relatório não disponível.",
         )
-
     return FileResponse(
         path,
         filename=path.name,
