@@ -1,4 +1,4 @@
-"""Operations Workspace 0.7.0 — apresentação simplificada e rastreável."""
+"""Operations Workspace 0.8.0 — apresentação simplificada e rastreável."""
 
 from hashlib import sha256
 from pathlib import Path
@@ -79,7 +79,7 @@ def inspect_cached(filename: str, content: bytes) -> dict:
 
 def header(page: str) -> None:
     st.markdown(
-        '<div class="di-kicker">DATA INTELLIGENCE · 0.7.0</div>', unsafe_allow_html=True
+        '<div class="di-kicker">DATA INTELLIGENCE · 0.8.0</div>', unsafe_allow_html=True
     )
     st.title(page)
     descriptions = {
@@ -98,7 +98,7 @@ def header(page: str) -> None:
 def sidebar(history: pd.DataFrame) -> tuple[str, dict]:
     with st.sidebar:
         st.markdown("### ◈ Data Intelligence")
-        st.caption("Workspace · versão 0.7.0")
+        st.caption("Workspace · versão 0.8.0")
         st.divider()
         page = st.radio("Navegação", PAGES, label_visibility="collapsed")
         st.divider()
@@ -349,7 +349,7 @@ def reports_panel(history: pd.DataFrame) -> None:
 def about_panel() -> None:
     st.markdown(
         """
-        **Data Intelligence Platform 0.7.0**
+        **Data Intelligence Platform 0.8.0**
 
         Aplicação local de processamento e inteligência de dados, com Python,
         Pandas, FastAPI, SQLite, Streamlit e geração de relatórios Excel.
@@ -390,7 +390,7 @@ def main() -> None:
     else:
         about_panel()
     st.divider()
-    st.caption("Data Intelligence · v0.7.0 · Ambiente local")
+    st.caption("Data Intelligence · v0.8.0 · Ambiente local")
 
 
 if __name__ == "__main__":

@@ -45,7 +45,7 @@ def sales_csv() -> bytes:
 def test_health(client: TestClient):
     response = client.get("/api/v1/health")
     assert response.status_code == 200
-    assert response.json()["version"] == "0.7.0"
+    assert response.json()["version"] == "0.8.0"
 
 
 def test_empty_execution_list(client: TestClient):
