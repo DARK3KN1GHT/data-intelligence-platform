@@ -1,7 +1,21 @@
+"""Configurações de caminhos e execução da plataforma."""
+
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+def resolve_project_root() -> Path:
+    """Resolve a raiz local ou configurada para o contêiner."""
+    configured = os.environ.get("DATA_INTELLIGENCE_PROJECT_ROOT", "").strip()
+
+    if configured:
+        return Path(configured).expanduser().resolve()
+
+    return Path(__file__).resolve().parents[2]
+
+
+PROJECT_ROOT = resolve_project_root()
 
 
 @dataclass(frozen=True, slots=True)

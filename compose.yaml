@@ -10,6 +10,7 @@ services:
       - "8000"
     environment:
       DATA_INTELLIGENCE_ENV: production
+      DATA_INTELLIGENCE_PROJECT_ROOT: /app
       DATA_INTELLIGENCE_API_KEY: ${DATA_INTELLIGENCE_API_KEY:?Configure a chave no arquivo .env}
     ports:
       - "127.0.0.1:8000:8000"
@@ -39,6 +40,8 @@ services:
       - "8501"
       - --server.headless
       - "true"
+    environment:
+      DATA_INTELLIGENCE_PROJECT_ROOT: /app
     ports:
       - "127.0.0.1:8501:8501"
     volumes:
