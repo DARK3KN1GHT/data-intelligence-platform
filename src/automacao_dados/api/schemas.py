@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 class HealthResponse(BaseModel):
     status: Literal["ok"] = "ok"
     service: str = "data-intelligence-api"
-    version: str = "0.8.0"
+    version: str = "0.9.0"
 
 
 class ExecutionResponse(BaseModel):

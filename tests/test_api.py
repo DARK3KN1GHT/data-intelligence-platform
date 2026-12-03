@@ -7,8 +7,8 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
-import automacao_dados.api.app as api_module
 import automacao_dados.pipeline as pipeline
+import automacao_dados.report_paths as report_paths
 import automacao_dados.upload_service as upload_module
 from automacao_dados.api.app import app, get_repository
 from automacao_dados.config import Settings
@@ -21,7 +21,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     repository = ExecutionRepository(tmp_path / "executions.sqlite3")
     monkeypatch.setattr(pipeline, "settings", config)
     monkeypatch.setattr(upload_module, "settings", config)
-    monkeypatch.setattr(api_module, "settings", config)
+    monkeypatch.setattr(report_paths, "settings", config)
     monkeypatch.delenv("DATA_INTELLIGENCE_API_KEY", raising=False)
     app.dependency_overrides[get_repository] = lambda: repository
     with TestClient(app) as test_client:
@@ -45,7 +45,7 @@ def sales_csv() -> bytes:
 def test_health(client: TestClient):
     response = client.get("/api/v1/health")
     assert response.status_code == 200
-    assert response.json()["version"] == "0.8.0"
+    assert response.json()["version"] == "0.9.0"
 
 
 def test_empty_execution_list(client: TestClient):
