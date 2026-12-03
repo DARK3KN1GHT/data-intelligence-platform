@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 app = FastAPI(
     title="Data Intelligence API",
     description="Processamento, auditoria, relatórios e monitoramento.",
-    version="0.9.0",
+    version="1.0.0",
     docs_url="/docs",
     redoc_url="/redoc",
 )
