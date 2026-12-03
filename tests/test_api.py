@@ -22,6 +22,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(pipeline, "settings", config)
     monkeypatch.setattr(upload_module, "settings", config)
     monkeypatch.setattr(api_module, "settings", config)
+    monkeypatch.delenv("DATA_INTELLIGENCE_API_KEY", raising=False)
     app.dependency_overrides[get_repository] = lambda: repository
     with TestClient(app) as test_client:
         yield test_client
@@ -44,7 +45,7 @@ def sales_csv() -> bytes:
 def test_health(client: TestClient):
     response = client.get("/api/v1/health")
     assert response.status_code == 200
-    assert response.json()["version"] == "0.6.0"
+    assert response.json()["version"] == "0.7.0"
 
 
 def test_empty_execution_list(client: TestClient):

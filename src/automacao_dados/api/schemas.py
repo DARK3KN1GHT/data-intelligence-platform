@@ -1,4 +1,4 @@
-"""Contratos HTTP da API de execução de dados."""
+"""Contratos de entrada e saída HTTP para a API."""
 
 from datetime import datetime
 from typing import Literal
@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 class HealthResponse(BaseModel):
     status: Literal["ok"] = "ok"
     service: str = "data-intelligence-api"
-    version: str = "0.6.0"
+    version: str = "0.7.0"
 
 
 class ExecutionResponse(BaseModel):
@@ -44,3 +44,13 @@ class ProcessingResponse(BaseModel):
     duration_seconds: float = Field(ge=0)
     indicadores: dict
     report_download_url: str
+
+
+class SummaryResponse(BaseModel):
+    total: int = Field(ge=0)
+    success: int = Field(ge=0)
+    failed: int = Field(ge=0)
+    running: int = Field(ge=0)
+    processed_records: int = Field(ge=0)
+    revenue: float = 0.0
+    success_rate: float = Field(ge=0, le=100)
