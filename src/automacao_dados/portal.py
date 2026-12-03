@@ -1,4 +1,4 @@
-"""Portal operacional do Data Intelligence Platform v0.6.0."""
+"""Operations Workspace 0.7.0 — apresentação simplificada e rastreável."""
 
 from hashlib import sha256
 from pathlib import Path
@@ -12,7 +12,6 @@ from automacao_dados.dashboard_extras import (
     DataPreviewError,
     inspect_upload,
     localized_status,
-    prepare_recent_activity,
     prepare_status_chart,
 )
 from automacao_dados.dashboard_metrics import (
@@ -23,38 +22,44 @@ from automacao_dados.dashboard_metrics import (
     status_distribution,
 )
 from automacao_dados.history import ExecutionRepository
+from automacao_dados.presentation import (
+    audit_view,
+    display_date,
+    money,
+    report_filename,
+    source_label,
+)
 from automacao_dados.upload_service import UploadValidationError, process_upload
 
 st.set_page_config(
-    page_title="Data Intelligence · Console",
+    page_title="Data Intelligence | Workspace",
     page_icon="📊",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
+PAGES = ("Visão geral", "Processar dados", "Histórico", "Relatórios", "Sobre")
+EXCEL_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
-def styles() -> None:
-    """Camada de identidade visual, mantendo componentes acessíveis nativos."""
+
+def apply_theme() -> None:
+    """Personaliza tipografia e respiro sem depender de elementos frágeis do DOM."""
     st.markdown(
         """
         <style>
-        .block-container {max-width: 1500px; padding-top: 2rem;}
-        h1,h2,h3 {letter-spacing: -.035em;}
+        .block-container {max-width: 1320px; padding: 2.1rem 2.4rem 3rem;}
+        h1, h2, h3 {letter-spacing: -.035em;}
+        h1 {font-weight: 720;}
+        section[data-testid="stSidebar"] {border-right:1px solid #263448;}
         div[data-testid="stMetric"] {
-            background: #142338; border: 1px solid #28425a;
-            padding: 1.1rem 1.25rem; border-radius: 15px;
+            padding: 1.05rem 1.15rem; background:#142033;
+            border:1px solid #26384d; border-radius:13px;
         }
-        div[data-testid="stMetricValue"] {font-weight: 750;}
-        .di-hero {
-            background: linear-gradient(110deg,#11353d 0%,#14243b 52%,#0d192d 100%);
-            padding: 1.9rem 2.1rem; border:1px solid #2a4a57;
-            border-radius: 18px; margin-bottom: 1.1rem;
-        }
-        .di-eyebrow {font-size: .75rem; font-weight: 700;
-            letter-spacing: .15em; color: #5eead4;}
-        .di-hero h1 {color: #f8fafc; margin: .45rem 0;}
-        .di-hero p {color: #a8bdcf; margin: 0;}
-        section[data-testid="stSidebar"] {border-right:1px solid #263d55;}
+        div[data-testid="stMetricValue"] {font-size:1.7rem; font-weight:700;}
+        .di-kicker {font-weight:700; font-size:.76rem; color:#5eead4;
+            text-transform:uppercase; letter-spacing:.12em; margin-bottom:.45rem;}
+        .di-muted {color:#94a3b8; font-size:.93rem;}
+        .di-spacer {height:.5rem;}
         </style>
         """,
         unsafe_allow_html=True,
@@ -63,257 +68,254 @@ def styles() -> None:
 
 @st.cache_data(ttl=15, show_spinner=False)
 def history_frame() -> pd.DataFrame:
+    """Lê o SQLite com cache curto e explícito."""
     return prepare_history(ExecutionRepository().list_recent(limit=10000))
 
 
-@st.cache_data(max_entries=3, show_spinner=False)
-def preview_file(name: str, content: bytes) -> dict:
-    return inspect_upload(name, content)
+@st.cache_data(max_entries=4, show_spinner=False)
+def inspect_cached(filename: str, content: bytes) -> dict:
+    return inspect_upload(filename, content)
 
 
-def fmt_number(value: int) -> str:
-    return f"{value:,}".replace(",", ".")
-
-
-def fmt_money(value: float) -> str:
-    return "R$ " + f"{value:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
-
-
-def sidebar(df: pd.DataFrame) -> dict:
-    with st.sidebar:
-        st.title("◈ Data Intelligence")
-        st.caption("Operations Console · v0.6.0")
-        st.divider()
-        st.markdown("#### Filtros operacionais")
-        status = st.selectbox(
-            "Status",
-            ["Todos", "SUCCESS", "FAILED", "RUNNING"],
-            format_func=lambda x: "Todos" if x == "Todos" else localized_status(x),
-        )
-        query = st.text_input("Arquivo ou identificador", placeholder="Pesquisar...")
-        period = st.toggle("Filtrar por período")
-        start = end = None
-        dates = df["local_date"].dropna()
-        if period and not dates.empty:
-            start = st.date_input("Início", value=dates.min())
-            end = st.date_input("Fim", value=dates.max())
-        st.divider()
-        if st.button("↻ Atualizar histórico", width="stretch"):
-            history_frame.clear()
-            st.rerun()
-        st.caption("SQLite · Horário de São Paulo")
-    return {"status": status, "query": query, "start_date": start, "end_date": end}
-
-
-def overview(df: pd.DataFrame) -> None:
-    st.subheader("Visão operacional")
-    st.caption("Indicadores do histórico selecionado")
-    kpi = calculate_metrics(df)
-    cols = st.columns(5)
-    cols[0].metric("Execuções", fmt_number(kpi["total"]))
-    cols[1].metric("Taxa de sucesso", f"{kpi['success_rate']:.1f}%")
-    cols[2].metric("Falhas", fmt_number(kpi["failed"]))
-    cols[3].metric("Registros processados", fmt_number(kpi["processed_records"]))
-    duration = kpi["average_duration"]
-    cols[4].metric(
-        "Duração média", f"{duration:.3f} s" if duration is not None else "—"
+def header(page: str) -> None:
+    st.markdown(
+        '<div class="di-kicker">DATA INTELLIGENCE · 0.7.0</div>', unsafe_allow_html=True
+    )
+    st.title(page)
+    descriptions = {
+        "Visão geral": "Acompanhe seus processamentos em uma visão objetiva.",
+        "Processar dados": "Envie, valide e transforme sua base em relatório.",
+        "Histórico": "Consulte resultados e investigue execuções quando necessário.",
+        "Relatórios": "Seus arquivos estão organizados para download.",
+        "Sobre": "Informações sobre esta versão da plataforma.",
+    }
+    st.markdown(
+        f'<div class="di-muted">{descriptions[page]}</div>', unsafe_allow_html=True
     )
     st.write("")
 
-    left, right = st.columns(2, gap="large")
+
+def sidebar(history: pd.DataFrame) -> tuple[str, dict]:
+    with st.sidebar:
+        st.markdown("### ◈ Data Intelligence")
+        st.caption("Workspace · versão 0.7.0")
+        st.divider()
+        page = st.radio("Navegação", PAGES, label_visibility="collapsed")
+        st.divider()
+        filters = {"status": "Todos", "query": "", "start_date": None, "end_date": None}
+        if page in {"Histórico", "Visão geral", "Relatórios"}:
+            with st.expander("Filtros", expanded=(page == "Histórico")):
+                filters["status"] = st.selectbox(
+                    "Situação",
+                    ["Todos", "SUCCESS", "FAILED", "RUNNING"],
+                    format_func=lambda value: (
+                        "Todas" if value == "Todos" else localized_status(value)
+                    ),
+                )
+                filters["query"] = st.text_input(
+                    "Buscar base", placeholder="Ex.: vendas.csv"
+                )
+                if st.toggle("Período"):
+                    dates = history["local_date"].dropna()
+                    if not dates.empty:
+                        filters["start_date"] = st.date_input("De", dates.min())
+                        filters["end_date"] = st.date_input("Até", dates.max())
+        if st.button("Atualizar dados", width="stretch"):
+            history_frame.clear()
+            st.rerun()
+        st.caption("Ambiente local · SQLite")
+    return page, filters
+
+
+def overview(history: pd.DataFrame) -> None:
+    metrics = calculate_metrics(history)
+    kpis = st.columns(4)
+    kpis[0].metric("Processamentos", f"{metrics['total']:,}".replace(",", "."))
+    kpis[1].metric("Concluídos", metrics["success"])
+    kpis[2].metric("Com falha", metrics["failed"])
+    kpis[3].metric("Taxa de sucesso", f"{metrics['success_rate']:.1f}%")
+    st.write("")
+
+    left, right = st.columns([1.35, 1], gap="large")
     with left, st.container(border=True):
-        st.markdown("#### Execuções por dia")
-        activity = daily_activity(df)
+        st.markdown("#### Processamentos por dia")
+        activity = daily_activity(history)
         if activity.empty:
-            st.info("Sem execuções no intervalo.")
+            st.info("Nenhuma atividade no período.")
         else:
             chart = (
                 alt.Chart(activity)
                 .mark_bar(
-                    color="#2dd4bf", cornerRadiusTopLeft=6, cornerRadiusTopRight=6
+                    color="#2dd4bf",
+                    size=26,
+                    cornerRadiusTopLeft=5,
+                    cornerRadiusTopRight=5,
                 )
                 .encode(
-                    x=alt.X("data:T", title="Data", axis=alt.Axis(format="%d/%m")),
-                    y=alt.Y(
-                        "execucoes:Q", title="Execuções", axis=alt.Axis(tickMinStep=1)
+                    x=alt.X(
+                        "data:T",
+                        title=None,
+                        axis=alt.Axis(format="%d/%m", labelAngle=0),
                     ),
-                    tooltip=[alt.Tooltip("data:T", format="%d/%m/%Y"), "execucoes:Q"],
+                    y=alt.Y("execucoes:Q", title=None, axis=alt.Axis(tickMinStep=1)),
+                    tooltip=[
+                        alt.Tooltip("data:T", title="Dia", format="%d/%m/%Y"),
+                        alt.Tooltip("execucoes:Q", title="Processamentos"),
+                    ],
                 )
-                .properties(height=290)
+                .properties(height=235)
             )
             st.altair_chart(chart, width="stretch")
     with right, st.container(border=True):
-        st.markdown("#### Distribuição por status")
-        distribution = prepare_status_chart(status_distribution(df))
+        st.markdown("#### Situação das execuções")
+        distribution = prepare_status_chart(status_distribution(history))
         if distribution.empty:
-            st.info("Sem execuções no intervalo.")
+            st.info("Sem dados no período.")
         else:
             chart = (
                 alt.Chart(distribution)
-                .mark_bar(cornerRadiusEnd=6)
+                .mark_bar(cornerRadiusEnd=5)
                 .encode(
-                    y=alt.Y("status_label:N", title=None),
-                    x=alt.X(
-                        "quantidade:Q", title="Execuções", axis=alt.Axis(tickMinStep=1)
+                    y=alt.Y(
+                        "status_label:N",
+                        title=None,
+                        sort=["Concluído", "Falhou", "Em andamento"],
                     ),
+                    x=alt.X("quantidade:Q", title=None, axis=alt.Axis(tickMinStep=1)),
                     color=alt.Color(
                         "status:N",
+                        legend=None,
                         scale=alt.Scale(
                             domain=list(STATUS_COLORS),
                             range=list(STATUS_COLORS.values()),
                         ),
-                        legend=None,
                     ),
-                    tooltip=["status_label:N", "quantidade:Q"],
+                    tooltip=[
+                        alt.Tooltip("status_label:N", title="Situação"),
+                        alt.Tooltip("quantidade:Q", title="Total"),
+                    ],
                 )
-                .properties(height=290)
+                .properties(height=235)
             )
             st.altair_chart(chart, width="stretch")
 
-    st.markdown("### Saúde da operação")
-    if kpi["failed"]:
-        st.warning(
-            f"{kpi['failed']} execução(ões) com falha. Consulte a aba Auditoria."
-        )
-    elif kpi["total"]:
-        st.success("Nenhuma falha no período filtrado.")
+    st.markdown("#### Atividade recente")
+    if history.empty:
+        st.info("Envie um arquivo em 'Processar dados' para começar.")
     else:
-        st.info("Ainda não existem execuções neste filtro.")
-
-    st.markdown("### Execuções recentes")
-    recent = prepare_recent_activity(df, limit=10)
-    st.dataframe(recent, hide_index=True, width="stretch")
+        st.dataframe(audit_view(history.head(6)), hide_index=True, width="stretch")
+        st.caption("Detalhes técnicos e mensagens de erro ficam na seção Histórico.")
 
 
 def upload_panel() -> None:
-    st.subheader("Processar arquivo")
-    st.caption("Pré-visualize uma base antes de executar a análise")
-    left, right = st.columns([2, 1], gap="large")
-    with left, st.container(border=True):
+    with st.container(border=True):
+        st.markdown("#### 1. Selecionar arquivo")
         uploaded = st.file_uploader(
-            "Escolher CSV, Excel ou JSON",
+            "CSV, Excel ou JSON · até 10 MB",
             type=["csv", "xlsx", "json"],
             max_upload_size=10,
         )
         info = content = None
-        if uploaded:
+        if uploaded is not None:
             content = uploaded.getvalue()
             signature = (uploaded.name, sha256(content).hexdigest())
-            if st.session_state.get("signature") != signature:
-                st.session_state.pop("result", None)
-                st.session_state["signature"] = signature
+            if st.session_state.get("source_signature") != signature:
+                st.session_state.pop("last_result", None)
+                st.session_state["source_signature"] = signature
             try:
-                info = preview_file(uploaded.name, content)
+                info = inspect_cached(uploaded.name, content)
             except (UploadValidationError, DataPreviewError) as exc:
-                st.error(f"Não foi possível inspecionar o arquivo: {exc}")
+                st.error(f"Não foi possível ler o arquivo: {exc}")
         else:
-            st.session_state.pop("result", None)
-            st.session_state.pop("signature", None)
+            st.session_state.pop("last_result", None)
+            st.session_state.pop("source_signature", None)
         missing = info["missing_columns"] if info else []
         if missing:
-            st.error("Colunas obrigatórias ausentes: " + ", ".join(missing))
-        clicked = st.button(
-            "Executar pipeline",
-            type="primary",
-            width="stretch",
-            disabled=(info is None or bool(missing)),
-        )
-    with right, st.container(border=True):
-        st.markdown("#### Requisitos da base")
-        st.write("**Formatos:** CSV, XLSX e JSON")
-        st.write("**Limite:** 10 MB")
-        st.write("**Processamento:** validação, indicadores e anomalias")
-        st.write("**Saída:** relatório Excel e histórico SQLite")
-        st.caption(
-            "Campos obrigatórios: id, produto, categoria, quantidade e preco_unitario"
-        )
+            st.error("Colunas ausentes: " + ", ".join(missing))
 
     if info is not None:
+        st.markdown("#### 2. Conferir dados")
         cols = st.columns(3)
-        cols[0].metric("Linhas", fmt_number(info["rows"]))
+        cols[0].metric("Linhas", info["rows"])
         cols[1].metric("Colunas", info["columns"])
         cols[2].metric("Formato", info["format"])
-        with st.expander("Prévia dos dados", expanded=True):
-            st.dataframe(info["preview"], width="stretch", hide_index=True)
+        with st.expander("Ver amostra das primeiras 10 linhas"):
+            st.dataframe(info["preview"], hide_index=True, width="stretch")
 
-    if clicked and uploaded is not None and content is not None:
-        st.session_state.pop("result", None)
-        try:
-            with st.spinner("Processando base..."):
-                st.session_state["result"] = process_upload(uploaded.name, content)
-                history_frame.clear()
-        except Exception as exc:
-            st.error(f"Processamento rejeitado: {exc}")
-
-    result = st.session_state.get("result")
-    st.markdown("### Resultado")
-    if not result:
-        st.info("Envie uma base e execute o pipeline para obter os resultados.")
-        return
-
-    st.success("Processamento concluído.")
-    kpi = result["indicadores"]
-    cols = st.columns(4)
-    cols[0].metric("Registros", fmt_number(result["total_registros"]))
-    cols[1].metric("Faturamento", fmt_money(kpi["faturamento_total"]))
-    cols[2].metric("Anomalias", result["total_anomalias"])
-    cols[3].metric("Duração", f"{result['duration_seconds']:.3f} s")
-    product = kpi.get("produto_maior_faturamento", {})
-    if isinstance(product, dict):
-        st.caption(
-            f"Maior faturamento: {product.get('nome', 'N/D')} — {fmt_money(product.get('valor', 0))}"
-        )
-    path = Path(result["arquivo_relatorio"])
-    if path.is_file():
-        st.download_button(
-            "Baixar Excel",
-            data=path.read_bytes(),
-            file_name=path.name,
-            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        )
-
-
-def audit_panel(df: pd.DataFrame) -> None:
-    st.subheader("Auditoria de execuções")
-    if df.empty:
-        st.info("Nenhuma execução localizada.")
-        return
-    visible = df[
-        [
-            "started_at",
-            "id",
-            "status",
-            "input_file",
-            "records_processed",
-            "duration_seconds",
-        ]
-    ].copy()
-    visible["started_at"] = (
-        visible["started_at"]
-        .dt.tz_convert("America/Sao_Paulo")
-        .dt.strftime("%d/%m/%Y %H:%M:%S")
+    pressed = st.button(
+        "3. Processar e gerar Excel",
+        type="primary",
+        width="stretch",
+        disabled=info is None or bool(missing),
     )
-    visible["status"] = visible["status"].map(localized_status)
-    visible.columns = ["Data", "ID", "Status", "Arquivo", "Registros", "Duração (s)"]
-    st.dataframe(visible, width="stretch", hide_index=True)
+    if pressed and uploaded is not None and content is not None:
+        st.session_state.pop("last_result", None)
+        try:
+            with st.spinner("Processando arquivo..."):
+                st.session_state["last_result"] = process_upload(uploaded.name, content)
+            history_frame.clear()
+        except Exception as exc:
+            st.error(f"O processamento falhou: {exc}")
+
+    result = st.session_state.get("last_result")
+    if not result:
+        return
+    st.success("Relatório gerado com sucesso.")
+    cols = st.columns(3)
+    cols[0].metric("Linhas processadas", result["total_registros"])
+    cols[1].metric("Faturamento", money(result["indicadores"]["faturamento_total"]))
+    cols[2].metric("Anomalias", result["total_anomalias"])
+    report_path = Path(result["arquivo_relatorio"])
+    if report_path.is_file():
+        friendly_name = report_filename(
+            result.get("original_filename", "base.csv"), pd.Timestamp.now(tz="UTC")
+        )
+        st.download_button(
+            "Baixar relatório Excel",
+            data=report_path.read_bytes(),
+            file_name=friendly_name,
+            mime=EXCEL_MIME,
+            type="primary",
+        )
+    with st.expander("Detalhes técnicos da execução"):
+        st.code(result["execution_id"])
+        st.caption(f"Relatório armazenado em: {report_path}")
+
+
+def audit_panel(history: pd.DataFrame) -> None:
+    if history.empty:
+        st.info("Nenhuma execução encontrada.")
+        return
+    st.dataframe(audit_view(history), hide_index=True, width="stretch")
     st.download_button(
         "Exportar histórico CSV",
-        visible.to_csv(index=False, sep=";").encode("utf-8-sig"),
-        "historico.csv",
-        "text/csv",
+        data=audit_view(history).to_csv(index=False, sep=";").encode("utf-8-sig"),
+        file_name="Historico de Processamentos.csv",
+        mime="text/csv",
     )
-    selected = st.selectbox("Detalhar UUID", df["id"].astype(str).tolist())
-    record = df.loc[df["id"] == selected].iloc[0]
-    st.write("**Status:**", localized_status(record["status"]))
-    st.write("**Origem:**", record["input_file"])
-    if pd.notna(record["error_message"]) and str(record["error_message"]).strip():
-        st.error(str(record["error_message"]))
+    with st.expander("Inspecionar detalhes técnicos"):
+        ids = history["id"].astype(str).tolist()
+        selected = st.selectbox(
+            "Escolher execução",
+            ids,
+            format_func=lambda value: (
+                f"{display_date(history.loc[history['id'] == value, 'started_at'].iloc[0])} · "
+                f"{source_label(history.loc[history['id'] == value, 'input_file'].iloc[0])}"
+                f" · {value[:8]}"
+            ),
+        )
+        record = history.loc[history["id"] == selected].iloc[0]
+        st.write("**Identificador:**", record["id"])
+        st.write("**Arquivo original:**", record["input_file"])
+        st.write("**Situação:**", localized_status(record["status"]))
+        if pd.notna(record["error_message"]) and str(record["error_message"]).strip():
+            st.error(str(record["error_message"]))
 
 
-def reports_panel(df: pd.DataFrame) -> None:
-    st.subheader("Central de relatórios")
+def reports_panel(history: pd.DataFrame) -> None:
+    reports = history.loc[history["status"] == "SUCCESS"]
     count = 0
-    for _, record in df.loc[df["status"] == "SUCCESS"].iterrows():
+    for _, record in reports.iterrows():
         value = record["report_file"]
         if not isinstance(value, str):
             continue
@@ -321,55 +323,74 @@ def reports_panel(df: pd.DataFrame) -> None:
         if path.suffix.lower() != ".xlsx" or not path.is_file():
             continue
         count += 1
+        name = report_filename(record["input_file"], record["started_at"])
         with st.container(border=True):
-            st.write("**" + path.name + "**")
-            st.caption("Execução: " + str(record["id"])[:8])
-            st.download_button(
-                "Baixar relatório",
-                data=path.read_bytes(),
-                file_name=path.name,
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                key=f"report-{record['id']}",
-            )
-    if not count:
-        st.info("Nenhum relatório disponível neste filtro.")
+            left, right = st.columns([3.5, 1.2], vertical_alignment="center")
+            with left:
+                st.markdown(f"**{name}**")
+                st.caption(
+                    f"{source_label(record['input_file'])} · "
+                    f"{display_date(record['started_at'])} · "
+                    f"{money(record['revenue'])}"
+                )
+            with right:
+                st.download_button(
+                    "Baixar Excel",
+                    data=path.read_bytes(),
+                    file_name=name,
+                    mime=EXCEL_MIME,
+                    width="stretch",
+                    key=f"report-{record['id']}",
+                )
+    if count == 0:
+        st.info("Ainda não há relatórios disponíveis para este filtro.")
+
+
+def about_panel() -> None:
+    st.markdown(
+        """
+        **Data Intelligence Platform 0.7.0**
+
+        Aplicação local de processamento e inteligência de dados, com Python,
+        Pandas, FastAPI, SQLite, Streamlit e geração de relatórios Excel.
+
+        **API:** `http://127.0.0.1:8000/docs`
+
+        O portal funciona localmente. Ele não possui login próprio e não deve ser
+        exposto à internet sem controles de acesso adicionais.
+        """
+    )
 
 
 def main() -> None:
-    styles()
-    st.markdown(
-        '<div class="di-hero"><div class="di-eyebrow">DATA INTELLIGENCE / V0.6.0</div>'
-        "<h1>Operations Console</h1>"
-        "<p>Processamento · Auditoria · Inteligência operacional</p></div>",
-        unsafe_allow_html=True,
-    )
+    apply_theme()
     try:
-        all_history = history_frame()
+        original = history_frame()
     except Exception as exc:
-        st.error(f"Não foi possível abrir o histórico: {exc}")
+        st.error(f"Falha ao carregar o histórico: {exc}")
         st.stop()
-    filters = sidebar(all_history)
+    page, filters = sidebar(original)
+    header(page)
     if (
         filters["start_date"] is not None
         and filters["end_date"] is not None
         and filters["start_date"] > filters["end_date"]
     ):
-        st.error("A data inicial deve ser anterior à final.")
+        st.error("A data inicial não pode ser posterior à final.")
         st.stop()
-    filtered = filter_history(all_history, **filters)
-    tabs = st.tabs(["Visão geral", "Processar", "Auditoria", "Relatórios"])
-    with tabs[0]:
+    filtered = filter_history(original, **filters)
+    if page == "Visão geral":
         overview(filtered)
-    with tabs[1]:
+    elif page == "Processar dados":
         upload_panel()
-    with tabs[2]:
+    elif page == "Histórico":
         audit_panel(filtered)
-    with tabs[3]:
+    elif page == "Relatórios":
         reports_panel(filtered)
+    else:
+        about_panel()
     st.divider()
-    st.caption(
-        f"Data Intelligence Platform v0.6.0 · {len(filtered)} de {len(all_history)} execuções"
-    )
+    st.caption("Data Intelligence · v0.7.0 · Ambiente local")
 
 
 if __name__ == "__main__":

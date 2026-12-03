@@ -2,6 +2,8 @@ services:
   api:
     build: .
     command: ["uvicorn", "automacao_dados.api.app:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      DATA_INTELLIGENCE_API_KEY: ${DATA_INTELLIGENCE_API_KEY:?Defina DATA_INTELLIGENCE_API_KEY no arquivo .env}
     ports:
       - "127.0.0.1:8000:8000"
     volumes:

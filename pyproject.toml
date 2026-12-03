@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "automacao-dados"
-version = "0.6.0"
+version = "0.7.0"
 description = "Plataforma de automacao e inteligencia de dados"
 requires-python = ">=3.13"
 dependencies = [
